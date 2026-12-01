@@ -423,6 +423,7 @@ fn a_finished_scan_replaces_the_progress_with_the_dashboard() {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     let screens = collect(
         &[fx.root().to_path_buf()],
@@ -451,6 +452,7 @@ fn a_rescan_after_a_purge_hides_the_numbers_it_is_replacing() {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     let screens = collect(
         &[fx.root().to_path_buf()],
@@ -540,6 +542,7 @@ fn a_scan_that_finished_while_being_stopped_says_it_was_kept() {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     let screens = collect(
         &[fx.root().to_path_buf()],

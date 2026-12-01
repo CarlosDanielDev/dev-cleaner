@@ -17,6 +17,10 @@ pub struct Config {
     pub caches: Vec<String>,
     /// Paths that must never be offered, whatever else concludes.
     pub denylist: Vec<PathBuf>,
+    /// Paths whose subtrees a `purge` plan leaves out. Unlike the denylist,
+    /// this filters the plan only: the paths stay visible to every scan.
+    #[serde(default)]
+    pub exclude: Vec<PathBuf>,
 }
 
 impl Default for Config {
@@ -35,6 +39,7 @@ impl Default for Config {
                 "pnpm".into(),
             ],
             denylist: Vec::new(),
+            exclude: Vec::new(),
         }
     }
 }
@@ -49,6 +54,7 @@ impl Config {
         let mut cfg: Config = toml::from_str(&text)?;
         cfg.roots = cfg.roots.iter().map(|p| expand_tilde(p)).collect();
         cfg.denylist = cfg.denylist.iter().map(|p| expand_tilde(p)).collect();
+        cfg.exclude = cfg.exclude.iter().map(|p| expand_tilde(p)).collect();
         Ok(cfg)
     }
 
@@ -186,6 +192,22 @@ impl Denier {
     }
 }
 
+/// Whether `path` sits inside any of `excludes`, the paths a `purge` plan must
+/// leave out.
+///
+/// A separate mechanism from the [`Denier`], on purpose: the denylist hides
+/// paths from the scans themselves, so they cannot even be counted; an
+/// exclusion only withdraws a subtree from one plan. Matching works the same
+/// way — both sides canonicalised first, then a prefix test — so
+/// `a/../excluded/x` is recognised as the excluded location it resolves to.
+pub fn is_excluded(path: &Path, excludes: &[PathBuf]) -> bool {
+    let target = canonical(path);
+    excludes
+        .iter()
+        .map(|e| canonical(e))
+        .any(|excluded| target.starts_with(&excluded))
+}
+
 /// Canonicalise where possible. A path that does not exist cannot be
 /// canonicalised, so fall back to the literal form rather than silently
 /// treating it as unmatched.
@@ -241,6 +263,7 @@ mod tests {
             roots: Vec::new(),
             caches: Vec::new(),
             denylist,
+            exclude: Vec::new(),
         }
     }
 
@@ -350,5 +373,34 @@ mod tests {
         assert!(denier.is_denied(&t.link_root.join("denied/c.txt")));
         assert!(denier.is_denied(&t.link_root.join("hidden/e.txt")));
         assert!(!denier.is_denied(&t.link_root.join("keep/a.txt")));
+    }
+
+    /// Exclusion is plan-only, so it is judged on paths as they are spelled and
+    /// on the locations they resolve to — not on the walk.
+    #[test]
+    fn exclusion_matches_the_subtree_and_resolves_like_the_denylist_does() {
+        let t = tree();
+        let excludes = vec![t.real_root.join("denied")];
+        assert!(is_excluded(&t.real_root.join("denied"), &excludes));
+        assert!(
+            is_excluded(&t.real_root.join("denied/sub/d.txt"), &excludes),
+            "a subtree comes with its parent's exclusion"
+        );
+        assert!(
+            !is_excluded(&t.real_root.join("denied"), &[]),
+            "no excludes, nothing excluded"
+        );
+        assert!(
+            !is_excluded(&t.real_root.join("den"), &excludes),
+            "a prefix in the string sense is not a prefix in the path sense"
+        );
+        assert!(
+            is_excluded(&t.real_root.join("keep/sub/../../denied/c.txt"), &excludes),
+            "`..` is resolved, not matched literally"
+        );
+        assert!(
+            is_excluded(&t.real_root.join("denied/"), &excludes),
+            "a trailing slash does not hide the entry"
+        );
     }
 }

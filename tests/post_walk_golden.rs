@@ -94,6 +94,7 @@ fn screens_text(fx: &Fixture, denylist: &[PathBuf]) -> String {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: denylist.to_vec(),
+        exclude: Vec::new(),
     };
     let screens = collect(
         &[fx.root().to_path_buf()],
