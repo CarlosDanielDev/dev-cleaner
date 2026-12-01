@@ -1,5 +1,14 @@
 [advisories]
 yanked = "deny"
+ignore = [
+    # RUSTSEC-2026-0543: chrono is unmaintained. Transitive through trash
+    # 5.2.6, which hard-depends on it; no safe upgrade exists because the
+    # advisory is terminal (unmaintained, not a fixed bug). trash 5.4.0
+    # exposes chrono as a default-off-able feature, so the real fix is a
+    # trash bump with default-features = false — tracked separately, out of
+    # scope for the rusqlite/libsqlite3-sys advisory this file change serves.
+    "RUSTSEC-2026-0543",
+]
 
 [licenses]
 # A tool that deletes files should not carry copyleft obligations users cannot
