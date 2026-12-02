@@ -60,6 +60,10 @@ pub enum Command {
         /// plan. Required alongside `--execute`.
         #[arg(long)]
         confirm: Option<String>,
+        /// A path whose subtree leaves the plan, this run only. Repeatable,
+        /// and combined with the config's `exclude` key.
+        #[arg(long, value_name = "PATH")]
+        exclude: Vec<PathBuf>,
     },
 }
 

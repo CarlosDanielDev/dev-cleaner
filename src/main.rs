@@ -18,7 +18,7 @@ use dev_cleaner::classify::{
     Activity, CacheEntry, ProjectIndex, artifact_for, is_git_metadata, probe_caches,
 };
 use dev_cleaner::cli::{Cli, Command, PurgeAction, purge_action};
-use dev_cleaner::config::{Config, rescan_policy};
+use dev_cleaner::config::{Config, is_excluded, rescan_policy};
 use dev_cleaner::duplicates;
 use dev_cleaner::purge::{
     TrashRemover, execute_and_record, free_bytes, manifest_dir, write_manifest,
@@ -38,8 +38,12 @@ fn main() -> ExitCode {
         Command::Tui { roots, theme } => tui(roots, theme),
         Command::Duplicates { roots } => duplicates(roots),
         Command::SharedStore { roots } => shared_store(roots),
-        Command::Purge { execute, confirm } => match purge_action(execute, confirm) {
-            Ok(action) => purge(action),
+        Command::Purge {
+            execute,
+            confirm,
+            exclude,
+        } => match purge_action(execute, confirm) {
+            Ok(action) => purge(action, exclude),
             Err(refusal) => {
                 warnln!("{refusal}");
                 ExitCode::FAILURE
@@ -641,7 +645,7 @@ fn gb(bytes: u64) -> f64 {
     bytes as f64 / 1024.0 / 1024.0 / 1024.0
 }
 
-fn purge(action: PurgeAction) -> ExitCode {
+fn purge(action: PurgeAction, mut exclude: Vec<PathBuf>) -> ExitCode {
     let theme = match chosen_theme(None) {
         Ok(resolved) => {
             for notice in &resolved.notices {
@@ -670,8 +674,14 @@ fn purge(action: PurgeAction) -> ExitCode {
     let guards = Guards::new(roots.clone(), cfg.denylist.clone());
     let built = from_scan(&files, &guards);
 
+    // The flag and the config key exclude together: either one is enough to
+    // keep a subtree out of this plan. The denylist already kept its paths from
+    // the walk above; an exclusion reaches only this far, into the plan.
+    exclude.extend(cfg.exclude.clone());
+    let excluded = |path: &Path| is_excluded(path, &exclude);
+
     let mut draft = Plan::draft();
-    for candidate in built.candidates {
+    for candidate in built.candidates.into_iter().filter(|c| !excluded(&c.path)) {
         // add() refuses anything not provably recoverable. Nothing reaches a
         // plan on the strength of having been listed.
         if let Err(rejected) = draft.add(candidate) {
