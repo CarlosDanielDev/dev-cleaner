@@ -21,9 +21,13 @@ an equivalent `exclude = [...]` config key.
 Both. The flag carries a run's exclusions (`--exclude <path>`, repeatable);
 the config key carries fixed ones. They apply together, as one union, and
 everything under an excluded path — subtrees included — leaves the plan. The
-printed plan, its totals, and the confirmation phrase are all computed from
-the filtered plan, so the phrase a dry run asks for describes exactly what an
-`--execute` would move.
+cut runs the other way too: a plan item that holds an excluded path inside it
+also leaves the plan, because a plan moves whole directories and cannot split
+one around the exclusion (added 2026-12-24). The run names every item it
+dropped that way, and names an exclusion path that does not exist as matching
+nothing, so a typo cannot read as protection. The printed plan, its totals,
+and the confirmation phrase are all computed from the filtered plan, so the
+phrase a dry run asks for describes exactly what an `--execute` would move.
 
 ## Rationale
 
@@ -42,3 +46,10 @@ the filtered plan, so the phrase a dry run asks for describes exactly what an
 - `purge --execute` still requires `--confirm` with the phrase of a dry run;
   exclusion changes the plan, and with it the phrase, never the confirmation
   contract.
+- An exclusion inside a plan item drops the whole item, not just the excluded
+  path: reclaiming the rest of the directory would mean deleting into the
+  exclusion. To purge the surrounding directory, drop the exclusion and move
+  what must survive out of it first.
+- Exclusion paths are canonicalised for matching; one that does not exist
+  matches nothing and the run says so, rather than leaving the user to assume
+  a subtree is protected when it is not.

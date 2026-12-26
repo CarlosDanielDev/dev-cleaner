@@ -192,8 +192,11 @@ impl Denier {
     }
 }
 
-/// Whether `path` sits inside any of `excludes`, the paths a `purge` plan must
-/// leave out.
+/// Whether `path` overlaps any of `excludes`, the paths a `purge` plan must
+/// leave out, in either direction: `path` sits inside an excluded subtree, or
+/// an excluded path sits inside `path`. Both matter. A plan item holding an
+/// excluded path would delete that path with it, so the item is judged
+/// excluded too; the plan cannot split a directory, it can only leave it out.
 ///
 /// A separate mechanism from the [`Denier`], on purpose: the denylist hides
 /// paths from the scans themselves, so they cannot even be counted; an
@@ -205,7 +208,19 @@ pub fn is_excluded(path: &Path, excludes: &[PathBuf]) -> bool {
     excludes
         .iter()
         .map(|e| canonical(e))
-        .any(|excluded| target.starts_with(&excluded))
+        .any(|excluded| target.starts_with(&excluded) || excluded.starts_with(&target))
+}
+
+/// Whether any of `excludes` sits strictly inside `path`: purging `path` would
+/// take the excluded path along, which is worth naming to the user rather than
+/// doing silently. Equality is not inside — that is [`is_excluded`]'s plain
+/// case, the exclusion the user asked for, not an accident to warn about.
+pub fn excludes_inside(path: &Path, excludes: &[PathBuf]) -> bool {
+    let target = canonical(path);
+    excludes
+        .iter()
+        .map(|e| canonical(e))
+        .any(|excluded| excluded.starts_with(&target) && excluded != target)
 }
 
 /// Canonicalise where possible. A path that does not exist cannot be
@@ -401,6 +416,49 @@ mod tests {
         assert!(
             is_excluded(&t.real_root.join("denied/"), &excludes),
             "a trailing slash does not hide the entry"
+        );
+    }
+
+    /// The other direction: an exclusion inside a would-be plan item. Purging
+    /// the item would delete the excluded path with it, so the item is
+    /// excluded too.
+    #[test]
+    fn exclusion_inside_an_item_excludes_the_item() {
+        let t = tree();
+        let excludes = vec![t.real_root.join("denied/sub")];
+        assert!(
+            is_excluded(&t.real_root.join("denied"), &excludes),
+            "an item holding an excluded path cannot be purged without it"
+        );
+        assert!(
+            !is_excluded(&t.real_root.join("keep"), &excludes),
+            "a sibling item is untouched"
+        );
+        assert!(
+            !is_excluded(&t.real_root.join("denied/sub/../../keep/a.txt"), &excludes),
+            "`..` is resolved before either direction matches"
+        );
+    }
+
+    /// The narrow question the plan warns about: an exclusion strictly inside
+    /// the item. Equality is the user's own exclusion, not a surprise.
+    #[test]
+    fn excludes_inside_answers_only_the_ancestor_question() {
+        let t = tree();
+        let excludes = vec![t.real_root.join("denied/sub")];
+        assert!(excludes_inside(&t.real_root.join("denied"), &excludes));
+        assert!(
+            !excludes_inside(&t.real_root.join("denied/sub/d.txt"), &excludes),
+            "an item inside the exclusion is the other direction, not this one"
+        );
+        let same = vec![t.real_root.join("denied")];
+        assert!(
+            !excludes_inside(&t.real_root.join("denied"), &same),
+            "equality is the plain exclusion, nothing to warn about"
+        );
+        assert!(
+            excludes_inside(&t.real_root.join("denied/"), &excludes),
+            "canonicalisation applies here too"
         );
     }
 }

@@ -48,6 +48,12 @@ fn home_with(projects: &Path, extra: &str) -> Fixture {
 
 /// A dry run of `purge` in the given home, stdout as text.
 fn dry_run(home: &Path, args: &[&str]) -> String {
+    dry_run_err(home, args).0
+}
+
+/// A dry run of `purge` in the given home, stdout and stderr as text. The
+/// stderr carries the run's warnings, which are part of the contract here.
+fn dry_run_err(home: &Path, args: &[&str]) -> (String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_dev-cleaner"))
         .arg("purge")
         .args(args)
@@ -59,7 +65,10 @@ fn dry_run(home: &Path, args: &[&str]) -> String {
         "purge failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    String::from_utf8(out.stdout).expect("utf8")
+    (
+        String::from_utf8(out.stdout).expect("utf8"),
+        String::from_utf8(out.stderr).expect("utf8"),
+    )
 }
 
 /// The `purge N items M bytes` line of a run.
@@ -218,4 +227,70 @@ fn the_flag_is_repeatable_and_each_path_excludes() {
         }
         other => panic!("expected Purge, got {other:?}"),
     }
+}
+
+/// An exclusion inside a plan item: purging the item would take the excluded
+/// path with it, so the item has to leave the plan, and the run says why.
+#[test]
+fn excluding_a_path_inside_an_item_drops_the_item() {
+    let fx = corpus();
+    let react = fx.root().join("projects/app1/frontend/node_modules/react");
+    let home = home_with(&fx.root().join("projects"), "");
+
+    let (out, err) = dry_run_err(home.root(), &["--exclude", react.to_str().expect("utf8")]);
+
+    assert!(
+        !out.contains("app1/frontend/node_modules"),
+        "the item holding the excluded path leaves the plan:\n{out}"
+    );
+    assert!(
+        out.contains("app1/target") && out.contains("app2/node_modules"),
+        "the items without an excluded path stay:\n{out}"
+    );
+    assert!(
+        err.contains("overlaps an exclusion"),
+        "the plan names the dropped item instead of hiding it:\n{err}"
+    );
+}
+
+/// The config key reaches the same place the flag does: an item holding an
+/// excluded path leaves the plan either way.
+#[test]
+fn the_config_key_drops_the_item_holding_an_excluded_path_too() {
+    let fx = corpus();
+    let react = fx.root().join("projects/app1/frontend/node_modules/react");
+    let home = home_with(
+        &fx.root().join("projects"),
+        &format!("exclude = [\"{}\"]\n", react.display()),
+    );
+
+    let out = dry_run(home.root(), &[]);
+
+    assert!(
+        !out.contains("app1/frontend/node_modules"),
+        "the config key behaves like the flag:\n{out}"
+    );
+    assert!(
+        out.contains("app1/target") && out.contains("app2/node_modules"),
+        "the rest of the plan survives:\n{out}"
+    );
+}
+
+/// A path that exists nowhere matches nothing, which is correct, but a typo
+/// that reads as protection while protecting nothing is not. Name it.
+#[test]
+fn an_exclusion_that_does_not_exist_warns_and_excludes_nothing() {
+    let fx = corpus();
+    let home = home_with(&fx.root().join("projects"), "");
+
+    let (out, err) = dry_run_err(home.root(), &["--exclude", "/no/such/path/here"]);
+
+    assert!(
+        out.contains("Plan: 3 item(s)"),
+        "a path that exists nowhere excludes nothing:\n{out}"
+    );
+    assert!(
+        err.contains("does not exist"),
+        "the typo is named, not swallowed:\n{err}"
+    );
 }

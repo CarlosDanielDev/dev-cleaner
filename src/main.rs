@@ -18,7 +18,7 @@ use dev_cleaner::classify::{
     Activity, CacheEntry, ProjectIndex, artifact_for, is_git_metadata, probe_caches,
 };
 use dev_cleaner::cli::{Cli, Command, PurgeAction, purge_action};
-use dev_cleaner::config::{Config, is_excluded, rescan_policy};
+use dev_cleaner::config::{Config, excludes_inside, is_excluded, rescan_policy};
 use dev_cleaner::duplicates;
 use dev_cleaner::purge::{
     TrashRemover, execute_and_record, free_bytes, manifest_dir, write_manifest,
@@ -678,15 +678,37 @@ fn purge(action: PurgeAction, mut exclude: Vec<PathBuf>) -> ExitCode {
     // keep a subtree out of this plan. The denylist already kept its paths from
     // the walk above; an exclusion reaches only this far, into the plan.
     exclude.extend(cfg.exclude.clone());
+    for missing in exclude.iter().filter(|p| !p.exists()) {
+        warnln!(
+            "exclusion {} does not exist and matches nothing (typo?)",
+            missing.display()
+        );
+    }
     let excluded = |path: &Path| is_excluded(path, &exclude);
 
     let mut draft = Plan::draft();
-    for candidate in built.candidates.into_iter().filter(|c| !excluded(&c.path)) {
+    let mut holding = Vec::new();
+    for candidate in built.candidates.into_iter() {
+        // An exclusion strictly inside the item would be deleted with it, and
+        // the plan cannot split a directory: the item leaves and is named.
+        if excludes_inside(&candidate.path, &exclude) {
+            holding.push(candidate.path);
+            continue;
+        }
+        if excluded(&candidate.path) {
+            continue;
+        }
         // add() refuses anything not provably recoverable. Nothing reaches a
         // plan on the strength of having been listed.
         if let Err(rejected) = draft.add(candidate) {
             warnln!("skipped {rejected}");
         }
+    }
+    for path in &holding {
+        warnln!(
+            "{} overlaps an exclusion, so the whole item is left out of the plan",
+            path.display()
+        );
     }
     let reviewed = draft.review();
 
