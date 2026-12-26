@@ -69,6 +69,7 @@ fn screens(fx: &Fixture, store: &Fixture) -> Screens {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     collect(
         &[fx.root().to_path_buf()],

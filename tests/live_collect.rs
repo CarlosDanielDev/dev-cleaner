@@ -24,6 +24,7 @@ fn cfg(fx: &Fixture) -> Config {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     }
 }
 

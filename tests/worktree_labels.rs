@@ -344,6 +344,7 @@ fn a_real_repository_with_worktrees_scans_to_a_labelled_table() {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     let screens = collect(
         &[fx.root().to_path_buf()],

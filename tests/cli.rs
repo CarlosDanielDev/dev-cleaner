@@ -82,7 +82,9 @@ mod purge_flow {
             "purge 2 items 10 bytes",
         ]);
         match cli.command {
-            Command::Purge { execute, confirm } => {
+            Command::Purge {
+                execute, confirm, ..
+            } => {
                 assert!(execute);
                 assert_eq!(confirm.as_deref(), Some("purge 2 items 10 bytes"));
             }

@@ -56,6 +56,7 @@ fn activity_of(fx: &Fixture, store: &Fixture, root: &Path) -> Activity {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     let db = store.root().join("history.sqlite3");
     let screens = collect(&cfg.roots, &cfg, fx.root(), &db);

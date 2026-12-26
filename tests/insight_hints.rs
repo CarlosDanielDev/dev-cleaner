@@ -67,6 +67,7 @@ fn tui(fx: &Fixture, store: &Fixture) -> Tui {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     let screens = collect(
         &[fx.root().to_path_buf()],

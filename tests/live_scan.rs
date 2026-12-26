@@ -104,6 +104,7 @@ fn a_denylist_applied_by_the_walker_leaves_what_the_old_filter_left() {
             // Spelled the long way round: it resolves to the same place.
             fx.root().join("keep/../keep/deep/../nope"),
         ],
+        exclude: Vec::new(),
     };
 
     let old = after_the_walk(&fx, &cfg);

@@ -17,6 +17,10 @@ pub struct Config {
     pub caches: Vec<String>,
     /// Paths that must never be offered, whatever else concludes.
     pub denylist: Vec<PathBuf>,
+    /// Paths whose subtrees a `purge` plan leaves out. Unlike the denylist,
+    /// this filters the plan only: the paths stay visible to every scan.
+    #[serde(default)]
+    pub exclude: Vec<PathBuf>,
 }
 
 impl Default for Config {
@@ -35,6 +39,7 @@ impl Default for Config {
                 "pnpm".into(),
             ],
             denylist: Vec::new(),
+            exclude: Vec::new(),
         }
     }
 }
@@ -49,6 +54,7 @@ impl Config {
         let mut cfg: Config = toml::from_str(&text)?;
         cfg.roots = cfg.roots.iter().map(|p| expand_tilde(p)).collect();
         cfg.denylist = cfg.denylist.iter().map(|p| expand_tilde(p)).collect();
+        cfg.exclude = cfg.exclude.iter().map(|p| expand_tilde(p)).collect();
         Ok(cfg)
     }
 
@@ -186,6 +192,37 @@ impl Denier {
     }
 }
 
+/// Whether `path` overlaps any of `excludes`, the paths a `purge` plan must
+/// leave out, in either direction: `path` sits inside an excluded subtree, or
+/// an excluded path sits inside `path`. Both matter. A plan item holding an
+/// excluded path would delete that path with it, so the item is judged
+/// excluded too; the plan cannot split a directory, it can only leave it out.
+///
+/// A separate mechanism from the [`Denier`], on purpose: the denylist hides
+/// paths from the scans themselves, so they cannot even be counted; an
+/// exclusion only withdraws a subtree from one plan. Matching works the same
+/// way — both sides canonicalised first, then a prefix test — so
+/// `a/../excluded/x` is recognised as the excluded location it resolves to.
+pub fn is_excluded(path: &Path, excludes: &[PathBuf]) -> bool {
+    let target = canonical(path);
+    excludes
+        .iter()
+        .map(|e| canonical(e))
+        .any(|excluded| target.starts_with(&excluded) || excluded.starts_with(&target))
+}
+
+/// Whether any of `excludes` sits strictly inside `path`: purging `path` would
+/// take the excluded path along, which is worth naming to the user rather than
+/// doing silently. Equality is not inside — that is [`is_excluded`]'s plain
+/// case, the exclusion the user asked for, not an accident to warn about.
+pub fn excludes_inside(path: &Path, excludes: &[PathBuf]) -> bool {
+    let target = canonical(path);
+    excludes
+        .iter()
+        .map(|e| canonical(e))
+        .any(|excluded| excluded.starts_with(&target) && excluded != target)
+}
+
 /// Canonicalise where possible. A path that does not exist cannot be
 /// canonicalised, so fall back to the literal form rather than silently
 /// treating it as unmatched.
@@ -241,6 +278,7 @@ mod tests {
             roots: Vec::new(),
             caches: Vec::new(),
             denylist,
+            exclude: Vec::new(),
         }
     }
 
@@ -350,5 +388,77 @@ mod tests {
         assert!(denier.is_denied(&t.link_root.join("denied/c.txt")));
         assert!(denier.is_denied(&t.link_root.join("hidden/e.txt")));
         assert!(!denier.is_denied(&t.link_root.join("keep/a.txt")));
+    }
+
+    /// Exclusion is plan-only, so it is judged on paths as they are spelled and
+    /// on the locations they resolve to — not on the walk.
+    #[test]
+    fn exclusion_matches_the_subtree_and_resolves_like_the_denylist_does() {
+        let t = tree();
+        let excludes = vec![t.real_root.join("denied")];
+        assert!(is_excluded(&t.real_root.join("denied"), &excludes));
+        assert!(
+            is_excluded(&t.real_root.join("denied/sub/d.txt"), &excludes),
+            "a subtree comes with its parent's exclusion"
+        );
+        assert!(
+            !is_excluded(&t.real_root.join("denied"), &[]),
+            "no excludes, nothing excluded"
+        );
+        assert!(
+            !is_excluded(&t.real_root.join("den"), &excludes),
+            "a prefix in the string sense is not a prefix in the path sense"
+        );
+        assert!(
+            is_excluded(&t.real_root.join("keep/sub/../../denied/c.txt"), &excludes),
+            "`..` is resolved, not matched literally"
+        );
+        assert!(
+            is_excluded(&t.real_root.join("denied/"), &excludes),
+            "a trailing slash does not hide the entry"
+        );
+    }
+
+    /// The other direction: an exclusion inside a would-be plan item. Purging
+    /// the item would delete the excluded path with it, so the item is
+    /// excluded too.
+    #[test]
+    fn exclusion_inside_an_item_excludes_the_item() {
+        let t = tree();
+        let excludes = vec![t.real_root.join("denied/sub")];
+        assert!(
+            is_excluded(&t.real_root.join("denied"), &excludes),
+            "an item holding an excluded path cannot be purged without it"
+        );
+        assert!(
+            !is_excluded(&t.real_root.join("keep"), &excludes),
+            "a sibling item is untouched"
+        );
+        assert!(
+            !is_excluded(&t.real_root.join("denied/sub/../../keep/a.txt"), &excludes),
+            "`..` is resolved before either direction matches"
+        );
+    }
+
+    /// The narrow question the plan warns about: an exclusion strictly inside
+    /// the item. Equality is the user's own exclusion, not a surprise.
+    #[test]
+    fn excludes_inside_answers_only_the_ancestor_question() {
+        let t = tree();
+        let excludes = vec![t.real_root.join("denied/sub")];
+        assert!(excludes_inside(&t.real_root.join("denied"), &excludes));
+        assert!(
+            !excludes_inside(&t.real_root.join("denied/sub/d.txt"), &excludes),
+            "an item inside the exclusion is the other direction, not this one"
+        );
+        let same = vec![t.real_root.join("denied")];
+        assert!(
+            !excludes_inside(&t.real_root.join("denied"), &same),
+            "equality is the plain exclusion, nothing to warn about"
+        );
+        assert!(
+            excludes_inside(&t.real_root.join("denied/"), &excludes),
+            "canonicalisation applies here too"
+        );
     }
 }

@@ -39,6 +39,7 @@ fn screens(fx: &Fixture, store: &Fixture) -> Screens {
         // developer's own home directory.
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     collect(
         &[fx.root().to_path_buf()],
@@ -192,6 +193,7 @@ fn a_store_that_will_not_open_costs_the_line_and_not_the_screen() {
         roots: vec![fx.root().to_path_buf()],
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
 
     let screens = collect(

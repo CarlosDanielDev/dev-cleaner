@@ -442,6 +442,7 @@ fn scan(fx: &Fixture, store: &Fixture) -> Screens {
         roots: roots(fx),
         caches: Vec::new(),
         denylist: Vec::new(),
+        exclude: Vec::new(),
     };
     collect(
         &roots(fx),
