@@ -70,11 +70,12 @@ pub fn collect_with(
     // The denylist is the outermost boundary, applied here exactly as `scan`
     // applies it: an entry inside it never reaches any later stage, so it
     // cannot be counted, ranked, or offered.
+    let denier = cfg.denier(roots);
     let files: Vec<FileMeta> = Walker::new(roots)
         .walk_with(progress)
         .files
         .into_iter()
-        .filter(|f| !cfg.is_denied(&f.path))
+        .filter(|f| !denier.is_denied(&f.path))
         .collect();
 
     let index = ProjectIndex::from_files(&files);

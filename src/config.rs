@@ -56,11 +56,28 @@ impl Config {
     /// Both sides are canonicalised first, so `a/../denied/x` is recognised as
     /// the denied location it actually resolves to.
     pub fn is_denied(&self, path: &Path) -> bool {
+        if self.denylist.is_empty() {
+            return false;
+        }
         let target = canonical(path);
         self.denylist
             .iter()
             .map(|d| canonical(d))
             .any(|denied| target.starts_with(&denied))
+    }
+
+    /// A denylist test for paths a walk of `roots` produced, resolved once.
+    ///
+    /// [`Config::is_denied`] canonicalises the path and every denylist entry on
+    /// every call, which costs a dozen `lstat`s per file: minutes on a million
+    /// entries. A walk never follows a symlink, so a file's canonical path is
+    /// its root's canonical path plus the relative part. Resolve the roots and
+    /// the denylist once, and each test is a prefix comparison with no syscall.
+    pub fn denier(&self, roots: &[PathBuf]) -> Denier {
+        Denier {
+            denylist: self.denylist.iter().map(|d| canonical(d)).collect(),
+            roots: roots.iter().map(|r| (r.clone(), canonical(r))).collect(),
+        }
     }
 
     /// Configured roots that are not present on disk. Reported rather than
@@ -86,4 +103,24 @@ fn expand_tilde(p: &Path) -> PathBuf {
 /// treating it as unmatched.
 fn canonical(p: &Path) -> PathBuf {
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// See [`Config::denier`].
+pub struct Denier {
+    denylist: Vec<PathBuf>,
+    roots: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Denier {
+    pub fn is_denied(&self, path: &Path) -> bool {
+        if self.denylist.is_empty() {
+            return false;
+        }
+        let target = self
+            .roots
+            .iter()
+            .find_map(|(root, canon)| path.strip_prefix(root).ok().map(|rel| canon.join(rel)))
+            .unwrap_or_else(|| canonical(path));
+        self.denylist.iter().any(|d| target.starts_with(d))
+    }
 }

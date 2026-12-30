@@ -60,16 +60,21 @@ fn scan(roots: Vec<PathBuf>) -> ExitCode {
         Walker::new(&roots).walk_with(&counting)
     });
     let elapsed = started.elapsed().unwrap_or_default();
-
+    let t0 = std::time::Instant::now(); macro_rules! lap { ($n:expr) => { eprintln!("TIMING {:>14} {:.2}s", $n, t0.elapsed().as_secs_f64()); } }
+    lap!("walk-done");
     // The denylist is the outermost boundary: entries inside it never reach any
     // later stage, so they cannot be counted, ranked, or offered.
+    let denier = cfg.denier(&roots);
     let (denied, kept): (Vec<_>, Vec<_>) = result
         .files
         .into_iter()
-        .partition(|f| cfg.is_denied(&f.path));
+        .partition(|f| denier.is_denied(&f.path));
 
+    lap!("partition");
     let usage = Usage::of(&kept);
+    lap!("usage");
     let projects = ProjectIndex::from_files(&kept);
+    lap!("index");
     let now = SystemTime::now();
     let guards = Guards::new(roots.clone(), cfg.denylist.clone());
     let caches: Vec<(CacheEntry, Usage)> = probe_caches(&home(), &cfg.caches)
@@ -80,6 +85,7 @@ fn scan(roots: Vec<PathBuf>) -> ExitCode {
         })
         .collect();
 
+    lap!("caches");
     outln!(
         "{}",
         progress::finished(projects.len(), usage.files, elapsed)
@@ -96,11 +102,14 @@ fn scan(roots: Vec<PathBuf>) -> ExitCode {
     }
 
     report_activity(&projects, &kept, now, &guards);
+    lap!("activity");
     report_artifacts(&kept);
+    lap!("artifacts");
     report_caches(&caches);
-    history::remember(&snapshot(
-        started, &roots, &kept, &projects, &guards, &caches,
-    ));
+    let snap = snapshot(started, &roots, &kept, &projects, &guards, &caches);
+    lap!("snapshot");
+    history::remember(&snap);
+    lap!("remember");
     ExitCode::SUCCESS
 }
 

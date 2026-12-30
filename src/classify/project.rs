@@ -33,6 +33,7 @@ const MARKERS: &[(&str, Ecosystem)] = &[
 pub struct ProjectIndex {
     /// Sorted by path so the innermost owner is the last matching prefix.
     projects: Vec<Project>,
+    by_root: std::collections::HashMap<PathBuf, usize>,
 }
 
 impl ProjectIndex {
@@ -62,20 +63,24 @@ impl ProjectIndex {
             }
         }
 
-        Self {
-            projects: found
-                .into_iter()
-                .map(|(root, ecosystems)| Project { root, ecosystems })
-                .collect(),
-        }
+        let projects: Vec<Project> = found
+            .into_iter()
+            .map(|(root, ecosystems)| Project { root, ecosystems })
+            .collect();
+        let by_root = projects
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.root.clone(), i))
+            .collect();
+        Self { projects, by_root }
     }
 
     /// The innermost project containing `path`, if any.
     pub fn owner_of(&self, path: &Path) -> Option<&Project> {
-        self.projects
-            .iter()
-            .filter(|p| path.starts_with(&p.root))
-            .max_by_key(|p| p.root.as_os_str().len())
+        // Longest prefix first: ancestors() yields the path itself, then each parent.
+        path.ancestors()
+            .find_map(|a| self.by_root.get(a))
+            .map(|&i| &self.projects[i])
     }
 
     pub fn projects(&self) -> impl Iterator<Item = &Project> {

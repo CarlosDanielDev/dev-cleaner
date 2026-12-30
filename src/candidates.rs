@@ -1,6 +1,6 @@
 //! Turning a scan into the set of things that may be offered for deletion.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use crate::classify::{ArtifactKind, artifact_root};
@@ -30,17 +30,30 @@ pub struct Build {
 pub fn group_by_artifact_root(
     files: &[FileMeta],
 ) -> BTreeMap<PathBuf, (Vec<&FileMeta>, &'static ArtifactKind)> {
-    let mut grouped: BTreeMap<PathBuf, (Vec<&FileMeta>, &'static ArtifactKind)> = BTreeMap::new();
+    // The walk yields a directory's files together, so consecutive files mostly
+    // sit under the root just found: one prefix test replaces a per-component
+    // PathBuf rebuild. A hash map takes the groups; the ordered map the caller
+    // iterates is built once from the (few) roots, not searched per file.
+    let mut by_root: HashMap<PathBuf, (Vec<&FileMeta>, &'static ArtifactKind)> = HashMap::new();
+    let mut last: Option<(PathBuf, &'static ArtifactKind)> = None;
     for file in files {
+        if let Some((root, kind)) = &last
+            && file.path.starts_with(root)
+        {
+            by_root.get_mut(root).expect("last root was inserted").0.push(file);
+            let _ = kind;
+            continue;
+        }
         if let Some((root, kind)) = artifact_root(&file.path) {
-            grouped
-                .entry(root)
+            by_root
+                .entry(root.clone())
                 .or_insert_with(|| (Vec::new(), kind))
                 .0
                 .push(file);
+            last = Some((root, kind));
         }
     }
-    grouped
+    by_root.into_iter().collect()
 }
 
 /// Group scanned files into candidates, one per artifact directory.
